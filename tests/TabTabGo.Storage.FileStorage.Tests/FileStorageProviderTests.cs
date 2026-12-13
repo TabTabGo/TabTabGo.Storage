@@ -227,7 +227,8 @@ public class FileStorageProviderTests : IDisposable
         Assert.True(File.Exists(h.Disk("store", "media", "pictures", "a.png")));
     }
 
-    // F-6
+    // F-6. WIN-1: on Windows a store that races a reader may be refused (409 STORAGE_OBJECT_LOCKED) and keeps the old
+    // object; nothing else may escape the writer loop, and no OS may ever expose a partial object.
     [Fact]
     public async Task Store_Overwrite_IsAtomic_NoTempFilesLeft_AndReadersNeverSeePartialContent()
     {
@@ -236,6 +237,8 @@ public class FileStorageProviderTests : IDisposable
         await _h.Provider.StoreAsync("x.txt", Bytes(a), "Image");
         var stop = false;
         var torn = 0;
+        var locked = 0;
+        var lastStored = a;
         var reader = Task.Run(async () =>
         {
             while (!Volatile.Read(ref stop))
@@ -251,7 +254,16 @@ public class FileStorageProviderTests : IDisposable
 
         for (var i = 0; i < 40; i++)
         {
-            await _h.Provider.StoreAsync("x.txt", Bytes(i % 2 == 0 ? b : a), "Image");
+            var next = i % 2 == 0 ? b : a;
+            try
+            {
+                await _h.Provider.StoreAsync("x.txt", Bytes(next), "Image");
+                lastStored = next;
+            }
+            catch (StorageException e) when (e.ErrorCode == "STORAGE_OBJECT_LOCKED")
+            {
+                locked++;
+            }
         }
 
         Volatile.Write(ref stop, true);
@@ -259,6 +271,12 @@ public class FileStorageProviderTests : IDisposable
 
         Assert.Equal(0, torn);
         Assert.Empty(Directory.GetFiles(_h.Disk("store", "Image"), "*.tmp"));
+        await using var final = await _h.Provider.RetrieveAsync("x.txt", "Image");
+        Assert.Equal(lastStored, new StreamReader(final!).ReadToEnd());
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(0, locked);
+        }
     }
 
     [Fact]
@@ -326,18 +344,64 @@ public class FileStorageProviderTests : IDisposable
         Assert.IsType<FileStream>(stream);
     }
 
-    // A reader streaming an object must not make a concurrent overwrite or delete fail (a sharing violation on Windows).
+    // SR-1 / WIN-1: a reader streaming an object never blocks a delete. Linux and macOS replace the object on overwrite
+    // (the reader keeps the old content); Windows refuses to replace a file with open handles, so the store is a 409.
     [Fact]
-    public async Task OpenRead_WhileTheObjectIsOverwrittenAndDeleted_DoesNotBlockTheWriter()
+    public async Task OpenRead_WhileOverwrittenAndDeleted_ReplacesOnPosix_LockedOnWindows_DeleteNotBlocked()
     {
         await _h.Provider.StoreAsync("live.bin", new byte[4096], "Image");
         await using var stream = await _h.Provider.OpenReadAsync("live.bin", "Image");
         Assert.NotNull(stream);
 
-        await _h.Provider.StoreAsync("live.bin", Bytes("replaced"), "Image");
+        if (OperatingSystem.IsWindows())
+        {
+            var ex = await Assert.ThrowsAsync<StorageException>(() =>
+                _h.Provider.StoreAsync("live.bin", Bytes("replaced"), "Image"));
+            Assert.Equal("STORAGE_OBJECT_LOCKED", ex.ErrorCode);
+            Assert.Equal(HttpStatusCode.Conflict, ex.HttpStatusCode);
+            Assert.Equal("Store", ex.Operation);
+            Assert.IsAssignableFrom<UnauthorizedAccessException>(ex.InnerException);
+            Assert.Empty(Directory.GetFiles(_h.Disk("store", "Image"), "*.tmp"));
+        }
+        else
+        {
+            await _h.Provider.StoreAsync("live.bin", Bytes("replaced"), "Image");
+            await using var current = await _h.Provider.RetrieveAsync("live.bin", "Image");
+            Assert.Equal("replaced", new StreamReader(current!).ReadToEnd());
+        }
+
+        using var held = new MemoryStream();
+        await stream!.CopyToAsync(held);
+        Assert.Equal(new byte[4096], held.ToArray());
+
         await _h.Provider.DeleteAsync("live.bin", "Image");
 
         Assert.False(await _h.Provider.ExistsAsync("live.bin", "Image"));
+    }
+
+    // WIN-1: Windows also refuses to replace a read-only file; the object keeps its content and no temp file is left.
+    [Fact]
+    public async Task Store_Overwrite_ReadOnlyTarget_OnWindows_IsLocked409_AndKeepsTheObject()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows rename semantics only (POSIX ignores the target mode)");
+        await _h.Provider.StoreAsync("ro.txt", Bytes("original"), "Image");
+        var file = _h.Disk("store", "Image", "ro.txt");
+        File.SetAttributes(file, File.GetAttributes(file) | FileAttributes.ReadOnly);
+        try
+        {
+            var ex = await Assert.ThrowsAsync<StorageException>(() =>
+                _h.Provider.StoreAsync("ro.txt", Bytes("replaced"), "Image"));
+
+            Assert.Equal("STORAGE_OBJECT_LOCKED", ex.ErrorCode);
+            Assert.Equal(HttpStatusCode.Conflict, ex.HttpStatusCode);
+            await using var s = await _h.Provider.RetrieveAsync("ro.txt", "Image");
+            Assert.Equal("original", new StreamReader(s!).ReadToEnd());
+            Assert.Empty(Directory.GetFiles(_h.Disk("store", "Image"), "*.tmp"));
+        }
+        finally
+        {
+            File.SetAttributes(file, File.GetAttributes(file) & ~FileAttributes.ReadOnly);
+        }
     }
 
     [Fact]
