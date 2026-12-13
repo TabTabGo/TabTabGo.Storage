@@ -410,8 +410,8 @@ public class FileStorageProviderTests : IDisposable
         }
     }
 
-    // WIN-1: a holder without FileShare.Delete (IIS, backup, antivirus) makes the move fail with a sharing violation
-    // (an IOException, not UnauthorizedAccessException); it is the same 409 and the object is kept.
+    // WIN-1: a holder without FileShare.Delete (IIS, backup, antivirus) makes the move fail with access denied:
+    // the same 409, and the object is kept.
     [Fact]
     public async Task Store_Overwrite_TargetHeldWithoutShareDelete_OnWindows_IsLocked409_AndKeepsTheObject()
     {
@@ -425,8 +425,7 @@ public class FileStorageProviderTests : IDisposable
 
             Assert.Equal("STORAGE_OBJECT_LOCKED", ex.ErrorCode);
             Assert.Equal(HttpStatusCode.Conflict, ex.HttpStatusCode);
-            var inner = Assert.IsAssignableFrom<IOException>(ex.InnerException);
-            Assert.Equal(unchecked((int)0x80070020), inner.HResult);
+            Assert.IsAssignableFrom<UnauthorizedAccessException>(ex.InnerException);
             Assert.Empty(Directory.GetFiles(_h.Disk("store", "Image"), "*.tmp"));
         }
 

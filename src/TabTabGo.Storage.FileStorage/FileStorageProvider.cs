@@ -19,11 +19,6 @@ public class FileStorageProvider : StorageProvider
     private const string ProviderName = "FileStorage";
     private const int NameAttempts = 10;
 
-    // HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION): a handle without FILE_SHARE_DELETE
-    // (IIS, backup, antivirus).
-    private const int SharingViolation = unchecked((int)0x80070020);
-    private const int LockViolation = unchecked((int)0x80070021);
-
     private readonly IPathService _pathService;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<FileStorageProvider> _logger;
@@ -272,8 +267,7 @@ public class FileStorageProvider : StorageProvider
             {
                 File.Move(temp, full, overwrite);
             }
-            catch (Exception e) when (OperatingSystem.IsWindows()
-                && e is UnauthorizedAccessException or IOException { HResult: SharingViolation or LockViolation })
+            catch (UnauthorizedAccessException e) when (OperatingSystem.IsWindows())
             {
                 // Windows (legacy rename semantics) refuses to replace a file that is open, read-only, delete-pending
                 // or protected.
