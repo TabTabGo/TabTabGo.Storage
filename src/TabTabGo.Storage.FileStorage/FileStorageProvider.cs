@@ -263,7 +263,16 @@ public class FileStorageProvider : StorageProvider
             }
 
             // Write to a temp file in the same folder, then move: readers never see a half-written object.
-            File.Move(temp, full, overwrite);
+            try
+            {
+                File.Move(temp, full, overwrite);
+            }
+            catch (UnauthorizedAccessException e) when (OperatingSystem.IsWindows() && File.Exists(full))
+            {
+                // Windows (legacy rename semantics) refuses to replace a file that has open handles or is read-only.
+                throw Locked(container, relative, e);
+            }
+
             return relative;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -376,6 +385,14 @@ public class FileStorageProvider : StorageProvider
         _logger.LogError(inner, "File storage {Operation} failed for container {Container}", operation, container);
         return new StorageException($"File storage {operation} failed.", ProviderName, operation, container, filePath,
             inner: inner);
+    }
+
+    private StorageException Locked(string container, string relative, Exception inner)
+    {
+        _logger.LogWarning(inner,
+            "File storage Store refused for container {Container}: the object is open or read-only", container);
+        return new StorageException("The object is open or read-only and cannot be replaced now.", ProviderName,
+            "Store", container, relative, HttpStatusCode.Conflict, inner, "STORAGE_OBJECT_LOCKED");
     }
 
     private static void TryDelete(string path)

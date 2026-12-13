@@ -30,6 +30,10 @@ that lead out of the root**, and path segments longer than 255 UTF-8 bytes, thro
 place (readers never see a partial file); `Overwrite = false` claims the name with an exclusive create (exactly one concurrent
 writer wins, a failed write leaves no partial file); generated names are unique under concurrency; `OpenReadAsync` returns a
 `FileStream`; deleting a missing file is a no-op. The provider is a thread-safe singleton and uses `TimeProvider` (UTC).
+On Windows an overwrite of an object that is open (by any reader, including this provider's `OpenReadAsync` streams, IIS
+or backup) or read-only is refused with a 409 `StorageException` `STORAGE_OBJECT_LOCKED`. The object keeps its old
+content; retry, or write to a new path. Deleting an object while it is being read works on every OS. On Linux and macOS
+the overwrite replaces the object and open readers keep the old content.
 
 ## Requirements
 
