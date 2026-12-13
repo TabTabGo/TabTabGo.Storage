@@ -19,6 +19,11 @@ public class FileStorageProvider : StorageProvider
     private const string ProviderName = "FileStorage";
     private const int NameAttempts = 10;
 
+    // HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION): a handle without FILE_SHARE_DELETE
+    // (IIS, backup, antivirus).
+    private const int SharingViolation = unchecked((int)0x80070020);
+    private const int LockViolation = unchecked((int)0x80070021);
+
     private readonly IPathService _pathService;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<FileStorageProvider> _logger;
@@ -267,9 +272,11 @@ public class FileStorageProvider : StorageProvider
             {
                 File.Move(temp, full, overwrite);
             }
-            catch (UnauthorizedAccessException e) when (OperatingSystem.IsWindows() && File.Exists(full))
+            catch (Exception e) when (OperatingSystem.IsWindows()
+                && e is UnauthorizedAccessException or IOException { HResult: SharingViolation or LockViolation })
             {
-                // Windows (legacy rename semantics) refuses to replace a file that has open handles or is read-only.
+                // Windows (legacy rename semantics) refuses to replace a file that is open, read-only, delete-pending
+                // or protected.
                 throw Locked(container, relative, e);
             }
 
@@ -390,8 +397,8 @@ public class FileStorageProvider : StorageProvider
     private StorageException Locked(string container, string relative, Exception inner)
     {
         _logger.LogWarning(inner,
-            "File storage Store refused for container {Container}: the object is open or read-only", container);
-        return new StorageException("The object is open or read-only and cannot be replaced now.", ProviderName,
+            "File storage Store refused for container {Container}: the object is in use or protected", container);
+        return new StorageException("The object is in use or protected and cannot be replaced now.", ProviderName,
             "Store", container, relative, HttpStatusCode.Conflict, inner, "STORAGE_OBJECT_LOCKED");
     }
 

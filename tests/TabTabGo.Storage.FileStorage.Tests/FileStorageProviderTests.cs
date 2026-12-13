@@ -228,7 +228,8 @@ public class FileStorageProviderTests : IDisposable
     }
 
     // F-6. WIN-1: on Windows a store that races a reader may be refused (409 STORAGE_OBJECT_LOCKED) and keeps the old
-    // object; nothing else may escape the writer loop, and no OS may ever expose a partial object.
+    // object; nothing else may escape the writer loop, and no OS may ever expose a partial object. A final reader-free
+    // store proves the replace itself on every OS, even when every raced store was refused.
     [Fact]
     public async Task Store_Overwrite_IsAtomic_NoTempFilesLeft_AndReadersNeverSeePartialContent()
     {
@@ -277,6 +278,11 @@ public class FileStorageProviderTests : IDisposable
         {
             Assert.Equal(0, locked);
         }
+
+        var c = new string('c', 50_000);
+        await _h.Provider.StoreAsync("x.txt", Bytes(c), "Image");
+        await using var replaced = await _h.Provider.RetrieveAsync("x.txt", "Image");
+        Assert.Equal(c, new StreamReader(replaced!).ReadToEnd());
     }
 
     [Fact]
@@ -402,6 +408,30 @@ public class FileStorageProviderTests : IDisposable
         {
             File.SetAttributes(file, File.GetAttributes(file) & ~FileAttributes.ReadOnly);
         }
+    }
+
+    // WIN-1: a holder without FileShare.Delete (IIS, backup, antivirus) makes the move fail with a sharing violation
+    // (an IOException, not UnauthorizedAccessException); it is the same 409 and the object is kept.
+    [Fact]
+    public async Task Store_Overwrite_TargetHeldWithoutShareDelete_OnWindows_IsLocked409_AndKeepsTheObject()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows sharing modes only");
+        await _h.Provider.StoreAsync("held.txt", Bytes("original"), "Image");
+        var file = _h.Disk("store", "Image", "held.txt");
+        using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            var ex = await Assert.ThrowsAsync<StorageException>(() =>
+                _h.Provider.StoreAsync("held.txt", Bytes("replaced"), "Image"));
+
+            Assert.Equal("STORAGE_OBJECT_LOCKED", ex.ErrorCode);
+            Assert.Equal(HttpStatusCode.Conflict, ex.HttpStatusCode);
+            var inner = Assert.IsAssignableFrom<IOException>(ex.InnerException);
+            Assert.Equal(unchecked((int)0x80070020), inner.HResult);
+            Assert.Empty(Directory.GetFiles(_h.Disk("store", "Image"), "*.tmp"));
+        }
+
+        await using var s = await _h.Provider.RetrieveAsync("held.txt", "Image");
+        Assert.Equal("original", new StreamReader(s!).ReadToEnd());
     }
 
     [Fact]
