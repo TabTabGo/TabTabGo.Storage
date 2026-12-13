@@ -433,6 +433,32 @@ public class FileStorageProviderTests : IDisposable
         Assert.Equal("original", new StreamReader(s!).ReadToEnd());
     }
 
+    // R-49: a store onto a path that is an existing folder is the same 502 STORAGE_ERROR on every OS, never the
+    // retryable 409 STORAGE_OBJECT_LOCKED; the folder and its content are untouched and no temp file is left.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Store_OntoExistingFolder_Is502StorageError_OnEveryOs_FolderUntouched_NoTempLeft(bool overwrite)
+    {
+        await _h.Provider.StoreAsync("dir/child.txt", Bytes("keep"), "Image");
+        using var content = new MemoryStream(Bytes("new"));
+
+        var ex = await Assert.ThrowsAsync<StorageException>(() =>
+            _h.Provider.StoreAsync(content, "dir", new StorageWriteOptions { Overwrite = overwrite }, "Image"));
+
+        Assert.Equal("STORAGE_ERROR", ex.ErrorCode);
+        Assert.Equal(HttpStatusCode.BadGateway, ex.HttpStatusCode);
+        Assert.Equal("Store", ex.Operation);
+        Assert.True(ex.InnerException is IOException or UnauthorizedAccessException,
+            $"inner exception was {ex.InnerException?.GetType().FullName}");
+        var folder = _h.Disk("store", "Image", "dir");
+        Assert.True(Directory.Exists(folder));
+        Assert.Equal(Path.Combine(folder, "child.txt"), Assert.Single(Directory.GetFileSystemEntries(folder)));
+        await using var child = await _h.Provider.RetrieveAsync("dir/child.txt", "Image");
+        Assert.Equal("keep", new StreamReader(child!).ReadToEnd());
+        Assert.Empty(Directory.GetFiles(_h.Disk("store", "Image"), "*.tmp"));
+    }
+
     [Fact]
     public async Task Exists_OnDirectory_IsFalse_AndRetrieveIsNull()
     {

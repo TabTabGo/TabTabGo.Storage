@@ -267,10 +267,10 @@ public class FileStorageProvider : StorageProvider
             {
                 File.Move(temp, full, overwrite);
             }
-            catch (UnauthorizedAccessException e) when (OperatingSystem.IsWindows())
+            catch (UnauthorizedAccessException e) when (OperatingSystem.IsWindows() && !Directory.Exists(full))
             {
                 // Windows (legacy rename semantics) refuses to replace a file that is open, read-only, delete-pending
-                // or protected.
+                // or protected. A folder at the object path never clears, so it stays a 502, as on Linux and macOS.
                 throw Locked(container, relative, e);
             }
 
