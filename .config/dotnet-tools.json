@@ -7,7 +7,7 @@
       "commands": [
         "apicompat"
       ],
-      "rollForward": false
+      "rollForward": true
     }
   }
 }
