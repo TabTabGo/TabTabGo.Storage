@@ -1,11 +1,11 @@
 version: 2
 
-# Updates target the feature integration branch of the line, never master or a release branch.
-# Add an entry per line (storage-net10, storage-net11) when that line's feature branch exists.
+# Updates target master, which carries the v8 line (net8.0) since 8.0.0. The ignore rules below keep
+# master on its .NET 8 dependency majors. Release branches (releases/vM.m.x/*) are never targeted.
 updates:
   - package-ecosystem: github-actions
     directory: /
-    target-branch: features/storage-v8
+    target-branch: master
     schedule:
       interval: weekly
     commit-message:
@@ -13,7 +13,7 @@ updates:
 
   - package-ecosystem: nuget
     directory: /
-    target-branch: features/storage-v8
+    target-branch: master
     schedule:
       interval: weekly
     commit-message:
