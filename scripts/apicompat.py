@@ -49,9 +49,17 @@ RIGHT_TFM = "net10.0"
 # v8 -> v10 has none yet: the v10 line is additive. Add a row here (with the spec id) before accepting any break.
 EXACT = {}
 
-# SHA-256 of the published 8.0.0 packages, so a tampered download or cache cannot change the baseline. Filled in when 8.0.0 is
-# published (run the release workflow's pack output through `sha256sum`); empty means "download mode refuses to run".
-BASELINE_SHA256 = {}
+# SHA-256 of the published 8.0.0 packages as served by nuget.org (repository-signed, so they differ from the release workflow's
+# pack output), so a tampered download or cache cannot change the baseline. Recorded 2026-12-14 per spec §8.5 R-24: the lib/*.dll
+# inside each equals the one in release run 49222870539's `packages` artifact. A missing entry means "download mode refuses".
+BASELINE_SHA256 = {
+    "TabTabGo.Storage": "7d3d63467a73b80cfc4113f2b178ed962c64945db85cb91f696aa17766060d14",
+    "TabTabGo.Storage.Services": "17d711cc4598a4feab35e117a75dae89da0e3f0b24da06a0c0c845144ef244f4",
+    "TabTabGo.Storage.Data.EF": "d900835dde2bcf9bdfc582079234b1946f82ce7327e2f41448662bb9fc0a1d87",
+    "TabTabGo.Storage.Aws": "4b2ed00b1b06374a9865865d1e5a1a105b029535ddc7bfcedaa318c836b218d3",
+    "TabTabGo.Storage.Azure": "79b9aff38f979a47bfee4b660708a08b0449af33e6cd17c3b58cc520bd5cad8a",
+    "TabTabGo.Storage.FileStorage": "49caea0bab9c1942304353c2e5040e369d00e8dbc20e827c97a97be177e98e32",
+}
 
 
 def tool(*args):
