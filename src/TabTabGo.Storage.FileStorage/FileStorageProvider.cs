@@ -125,7 +125,8 @@ public class FileStorageProvider : StorageProvider
                 return Task.FromResult<Stream?>(null);
             }
 
-            Stream stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
+            Stream stream = new FileStream(full, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, 4096,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
             return Task.FromResult<Stream?>(stream);
         }
@@ -188,7 +189,7 @@ public class FileStorageProvider : StorageProvider
     {
         ArgumentNullException.ThrowIfNull(options);
         ct.ThrowIfCancellationRequested();
-        var relative = NormalizePath(ProviderName, "GetPublicUrl", container, filePath);
+        var relative = NormalizePath(ProviderName, "GetPublicUrl", container, filePath, StoragePathLimits.FileSystem);
         var baseUrl = _pathService.PathSettings.PublicBaseUrl;
         if (string.IsNullOrWhiteSpace(baseUrl))
         {
@@ -262,7 +263,17 @@ public class FileStorageProvider : StorageProvider
             }
 
             // Write to a temp file in the same folder, then move: readers never see a half-written object.
-            File.Move(temp, full, overwrite);
+            try
+            {
+                File.Move(temp, full, overwrite);
+            }
+            catch (UnauthorizedAccessException e) when (OperatingSystem.IsWindows() && !Directory.Exists(full))
+            {
+                // Windows (legacy rename semantics) refuses to replace a file that is open, read-only, delete-pending
+                // or protected. A folder at the object path never clears, so it stays a 502, as on Linux and macOS.
+                throw Locked(container, relative, e);
+            }
+
             return relative;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -319,7 +330,7 @@ public class FileStorageProvider : StorageProvider
 
     private (string FullPath, string Relative) Resolve(string operation, string container, string filePath)
     {
-        var relative = NormalizePath(ProviderName, operation, container, filePath);
+        var relative = NormalizePath(ProviderName, operation, container, filePath, StoragePathLimits.FileSystem);
         var root = Path.GetFullPath(_pathService.ResolvePath(GetRootDirectory(container)));
         var full = Path.GetFullPath(Path.Combine(root, relative));
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -375,6 +386,14 @@ public class FileStorageProvider : StorageProvider
         _logger.LogError(inner, "File storage {Operation} failed for container {Container}", operation, container);
         return new StorageException($"File storage {operation} failed.", ProviderName, operation, container, filePath,
             inner: inner);
+    }
+
+    private StorageException Locked(string container, string relative, Exception inner)
+    {
+        _logger.LogWarning(inner,
+            "File storage Store refused for container {Container}: the object is in use or protected", container);
+        return new StorageException("The object is in use or protected and cannot be replaced now.", ProviderName,
+            "Store", container, relative, HttpStatusCode.Conflict, inner, "STORAGE_OBJECT_LOCKED");
     }
 
     private static void TryDelete(string path)
