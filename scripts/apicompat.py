@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""Assembly-mode API compatibility check of the v10 assemblies against the 8.0.0 libraries (the v8 line).
+"""Assembly-mode API compatibility check of the v11 assemblies against the 10.0.0 libraries (the v10 line).
 
-v10 may only ADD API relative to v8 (additive-only rule); every break must be a deliberate row in EXACT below. Package
+v11 may only ADD API relative to v10 (additive-only rule); every break must be a deliberate row in EXACT below. Package
 validation compares the package, not the assembly, so this script takes the baseline package's lib assembly and runs
-Microsoft.DotNet.ApiCompat.Tool (pinned in .config/dotnet-tools.json) against the freshly built net10.0 assembly.
+Microsoft.DotNet.ApiCompat.Tool (pinned in .config/dotnet-tools.json) against the freshly built net11.0 assembly.
 
-    python3 scripts/apicompat.py                            # CI: download 8.0.0 from nuget.org (SHA-256 pinned below)
-    python3 scripts/apicompat.py --baseline-dir DIR         # local: use DIR/<package>.8.0.0.nupkg built from the v8 worktree
+    python3 scripts/apicompat.py                            # CI: download 10.0.0 from nuget.org (SHA-256 pinned below)
+    python3 scripts/apicompat.py --baseline-dir DIR         # local: use DIR/<package>.10.0.0.nupkg built from the v10 worktree
     python3 scripts/apicompat.py --update [--baseline-dir]  # regenerate compat/*.suppressions.xml; every entry must match an
                                                             # EXACT row or the script fails and lists what is unmapped
 
 Build first: dotnet build TabTabGo.Storage.sln -c Release. Downloaded packages are cached under artifacts/apicompat-baseline/
-(git-ignored); a --baseline-dir package is extracted fresh on every run and never cached. The 8.0.0 SHA-256 values are recorded
-after 8.0.0 is published (see BASELINE_SHA256): without them the download mode refuses to run, so a missing pin can never pass
+(git-ignored); a --baseline-dir package is extracted fresh on every run and never cached. The 10.0.0 SHA-256 values are recorded
+after 10.0.0 is published (see BASELINE_SHA256): without them the download mode refuses to run, so a missing pin can never pass
 silently. Known gap: ApiCompat does not report a public field turned into a property as a distinct break the way source
 compilers see it; behaviour changes are not API changes at all; both are covered by the README upgrade table and by tests.
 """
@@ -31,34 +31,34 @@ import zipfile
 REPO = pathlib.Path(__file__).resolve().parent.parent
 CACHE = REPO / "artifacts" / "apicompat-baseline"
 COMPAT = REPO / "compat"
-BASELINE = "8.0.0"
+BASELINE = "10.0.0"
 
 # package id, folder under src, baseline lib TFM
 PACKAGES = [
-    ("TabTabGo.Storage", "TabTabGo.Storage", "net8.0"),
-    ("TabTabGo.Storage.Services", "TabTabGo.Storage.Services", "net8.0"),
-    ("TabTabGo.Storage.Data.EF", "TabTabGo.Storage.Data.EF", "net8.0"),
-    ("TabTabGo.Storage.Aws", "TabTabGo.Storage.Aws", "net8.0"),
-    ("TabTabGo.Storage.Azure", "TabTabGo.Storage.AzureStorage", "net8.0"),
-    ("TabTabGo.Storage.FileStorage", "TabTabGo.Storage.FileStorage", "net8.0"),
+    ("TabTabGo.Storage", "TabTabGo.Storage", "net10.0"),
+    ("TabTabGo.Storage.Services", "TabTabGo.Storage.Services", "net10.0"),
+    ("TabTabGo.Storage.Data.EF", "TabTabGo.Storage.Data.EF", "net10.0"),
+    ("TabTabGo.Storage.Aws", "TabTabGo.Storage.Aws", "net10.0"),
+    ("TabTabGo.Storage.Azure", "TabTabGo.Storage.AzureStorage", "net10.0"),
+    ("TabTabGo.Storage.FileStorage", "TabTabGo.Storage.FileStorage", "net10.0"),
 ]
-RIGHT_TFM = "net10.0"
+RIGHT_TFM = "net11.0"
 
 # Exact suppression targets -> (spec row, reason). A break that is not listed here is NOT auto-labelled: --update fails and
 # lists it, so a new break needs a deliberate row (substring rules would have labelled an unrelated change by accident).
-# v8 -> v10 has none yet: the v10 line is additive. Add a row here (with the spec id) before accepting any break.
+# v10 -> v11 has none yet: the v11 line is additive. Add a row here (with the spec id) before accepting any break.
 EXACT = {}
 
-# SHA-256 of the published 8.0.0 packages as served by nuget.org (repository-signed, so they differ from the release workflow's
+# SHA-256 of the published 10.0.0 packages as served by nuget.org (repository-signed, so they differ from the release workflow's
 # pack output), so a tampered download or cache cannot change the baseline. Recorded 2026-12-14 per spec §8.5 R-24: the lib/*.dll
-# inside each equals the one in release run 49222870539's `packages` artifact. A missing entry means "download mode refuses".
+# inside each equals the one in release run 49225321993's `packages` artifact. A missing entry means "download mode refuses".
 BASELINE_SHA256 = {
-    "TabTabGo.Storage": "7d3d63467a73b80cfc4113f2b178ed962c64945db85cb91f696aa17766060d14",
-    "TabTabGo.Storage.Services": "17d711cc4598a4feab35e117a75dae89da0e3f0b24da06a0c0c845144ef244f4",
-    "TabTabGo.Storage.Data.EF": "d900835dde2bcf9bdfc582079234b1946f82ce7327e2f41448662bb9fc0a1d87",
-    "TabTabGo.Storage.Aws": "4b2ed00b1b06374a9865865d1e5a1a105b029535ddc7bfcedaa318c836b218d3",
-    "TabTabGo.Storage.Azure": "79b9aff38f979a47bfee4b660708a08b0449af33e6cd17c3b58cc520bd5cad8a",
-    "TabTabGo.Storage.FileStorage": "49caea0bab9c1942304353c2e5040e369d00e8dbc20e827c97a97be177e98e32",
+    "TabTabGo.Storage": "db97742fb057a887005e24497d0ec307571d7092a91633f46fec2819090dc6a6",
+    "TabTabGo.Storage.Services": "cefd8b1f64db592a26295e686ea6690bcdd9b3e4071d7d5f83d33914e0cb8f1e",
+    "TabTabGo.Storage.Data.EF": "fc0ebc32333c011b5b3474dfab6c96aeb4f7cd23196e83570d8c4bc5bde5ea9c",
+    "TabTabGo.Storage.Aws": "b3b56cb70dd2cc8c35349d609fc95d48571b43e0819a57db9437cb915de3f483",
+    "TabTabGo.Storage.Azure": "1c052579ce64300673156843a0309a9c1efa8a1b75c5a9f5e4f6db7d8630602b",
+    "TabTabGo.Storage.FileStorage": "4350f6a374a67251b17cc7953cc3ff7748b0b912a52148792a62b3567fe725c3",
 }
 
 
@@ -104,7 +104,7 @@ def fetch_local(package: str, baseline_dir: pathlib.Path) -> pathlib.Path:
     """Extract DIR/<package>.<BASELINE>.nupkg into a fresh folder (a locally built baseline is never cached or pinned)."""
     nupkg = baseline_dir / f"{package}.{BASELINE}.nupkg"
     if not nupkg.exists():
-        sys.exit(f"{nupkg} not found: pack the v8 worktree first (dotnet pack TabTabGo.Storage.sln -c Release -o {baseline_dir})")
+        sys.exit(f"{nupkg} not found: pack the v10 worktree first (dotnet pack TabTabGo.Storage.sln -c Release -o {baseline_dir})")
     dest = CACHE / "local" / package
     if dest.exists():
         shutil.rmtree(dest)
@@ -118,8 +118,8 @@ def fetch(package: str, baseline_dir: pathlib.Path | None = None) -> pathlib.Pat
     if baseline_dir is not None:
         return fetch_local(package, baseline_dir)
     if package not in BASELINE_SHA256:
-        sys.exit(f"No pinned SHA-256 for {package} {BASELINE}: record the published package hashes in BASELINE_SHA256 after 8.0.0 "
-                 "is published, or pass --baseline-dir with packages built from the v8 worktree")
+        sys.exit(f"No pinned SHA-256 for {package} {BASELINE}: record the published package hashes in BASELINE_SHA256 after 10.0.0 "
+                 "is published, or pass --baseline-dir with packages built from the v10 worktree")
     dest = CACHE / package
     marker = dest / ".done"
     nupkg = CACHE / f"{package}.{BASELINE}.nupkg"
@@ -173,7 +173,7 @@ def annotate(raw: str, package: str):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--update", action="store_true", help="regenerate compat/*.suppressions.xml")
-    ap.add_argument("--baseline-dir", type=pathlib.Path, help="folder with locally packed v8 packages (<id>.8.0.0.nupkg)")
+    ap.add_argument("--baseline-dir", type=pathlib.Path, help="folder with locally packed v10 packages (<id>.10.0.0.nupkg)")
     args = ap.parse_args()
     COMPAT.mkdir(exist_ok=True)
     failed = False

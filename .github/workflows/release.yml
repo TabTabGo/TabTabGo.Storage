@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to (re)build, for example v10.0.0'
+        description: 'Existing tag to (re)build, for example v11.0.0'
         required: true
         type: string
       dry-run:
@@ -170,7 +170,7 @@ jobs:
       - name: Build (warnings are errors)
         run: dotnet build TabTabGo.Storage.sln -c Release -warnaserror --no-restore
 
-      - name: Assembly API compatibility (scripts/apicompat.py) against the 8.0.0 libraries; the package-validation baseline in src/Directory.Build.props stays 6.0.8.4 - (v10 is additive-only)
+      - name: Assembly API compatibility (scripts/apicompat.py) against the 10.0.0 libraries; the package-validation baseline in src/Directory.Build.props stays 6.0.8.4 - (v11 is additive-only)
         run: |
           dotnet tool restore
           python3 scripts/apicompat.py
