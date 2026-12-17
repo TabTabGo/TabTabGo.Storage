@@ -52,6 +52,14 @@ name. The date folder uses UTC.
 and WEBP thumbnails keep their format; GIF, BMP and ICO sources produce PNG thumbnails. EXIF orientation is applied.
 Thumbnail paths are `ThumbLarge|ThumbMedium|ThumbSmall/<original path>`.
 
+Images are processed with **SkiaSharp 4.159.0 or later** (MIT). The native library comes with the package for each OS:
+Windows (x64, x86, arm64) and macOS through `SkiaSharp` itself, Linux (glibc and musl/Alpine: x64, arm64, arm) through
+`SkiaSharp.NativeAssets.Linux.NoDependencies`, which this package references (no fontconfig needed; Storage draws no
+text). linux-x86 has no native library in 4.159.0. If your app references `SkiaSharp` or any `SkiaSharp.NativeAssets.*`
+package itself, keep **every** `SkiaSharp*` reference on one version, at least the one this package uses: a lower
+direct reference fails restore (NU1605), and a native library of another milestone throws
+`TypeInitializationException` at the first image call.
+
 ## `IFormFile.ToFileUpload()`
 
 ```csharp

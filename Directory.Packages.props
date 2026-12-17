@@ -31,8 +31,8 @@
     <PackageVersion Include="AWSSDK.S3" Version="4.0.104.8" />
     <!-- v10 takes the current 12.30.x (Azure.Core 1.5x needs Microsoft.Extensions.* 10.x, which net10.0 provides). -->
     <PackageVersion Include="Azure.Storage.Blobs" Version="12.30.1" />
-    <PackageVersion Include="SkiaSharp" Version="4.154.0" />
-    <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.154.0" />
+    <PackageVersion Include="SkiaSharp" Version="4.159.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
   </ItemGroup>
 
   <ItemGroup Label="Tests">
@@ -42,7 +42,7 @@
     <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
     <PackageVersion Include="coverlet.MTP" Version="10.1.0" />
-    <PackageVersion Include="System.IO.Hashing" Version="10.0.0" />
+    <PackageVersion Include="System.IO.Hashing" Version="11.0.1" />
     <PackageVersion Include="Moq" Version="4.21.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
     <!-- Microsoft.EntityFrameworkCore.SqlServer 10.0.14 brings System.Security.Cryptography.Pkcs 9.0.11 (moderate + high advisories); pinned up here (test project only). -->

@@ -4,9 +4,10 @@ using Xunit;
 
 namespace TabTabGo.Storage.Services.Tests;
 
-// Spec 14.9.5 (T16-1). The native Skia library for this OS must load and belong to the milestone the managed
+// Spec 14.9.5 (T16-1, T16-2). The native Skia library for this OS must load and belong to the milestone the managed
 // SkiaSharp assembly was built for; a managed / native mismatch (Dependabot PR #13) fails here, by name, instead of
-// as a type-initializer exception in the first image call. Same file on every line.
+// as a type-initializer exception in the first image call. The loaded SkiaSharp major is the declared one: a new
+// major is a library decision (ADR), not a dependency bump. Same file on every line.
 public class SkiaPlatformTests(ITestOutputHelper output)
 {
     [Fact]
@@ -24,4 +25,8 @@ public class SkiaPlatformTests(ITestOutputHelper output)
         Assert.True(compatible);
         Assert.Equal(SkiaSharpVersion.NativeMinimum.Major, SkiaSharpVersion.Native.Major);
     }
+
+    [Fact]
+    public void ManagedSkiaSharp_IsMajor4() =>
+        Assert.Equal(4, typeof(SKBitmap).Assembly.GetName().Version!.Major);
 }
