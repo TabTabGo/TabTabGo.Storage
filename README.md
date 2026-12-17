@@ -116,6 +116,15 @@ Every provider passes the same contract suite:
 - **S3 uploads of non-seekable streams are buffered in memory** (the SDK needs the length), so keep `StorageServiceOptions.MaxFileSizeBytes` (default 50 MiB) bounded: raising it or removing it raises per-upload memory with it.
 - **`StoragePath` accepts segments with a trailing dot or space** (for example `a./b`). They alias to `a/b` on Windows with the file-system provider only; S3 and Azure keep them distinct. Do not rely on such names being distinct on Windows.
 
+## Upgrading from 10.0.0
+
+10.0.1 changes no Storage API; it moves the image library.
+
+| Change | Migration |
+|---|---|
+| `TabTabGo.Storage.Services` depends on **SkiaSharp 4.159.0** (was 4.154.0 in 10.0.0; 3.119.4 before 10.0.0), Skia m159 (spec SB53) | an app that references `SkiaSharp` or any `SkiaSharp.NativeAssets.*` package itself moves **all** of them to 4.159.0 or later in one step: a lower direct reference fails restore (NU1605), and a mismatched native library under the managed one throws `TypeInitializationException` at the first image call |
+| SkiaSharp 4.159.0 ships no **linux-x86** (32-bit glibc) native library; linux-x64 / arm64 / arm, linux-musl-x64 / arm64 / arm, win-x64 / x86 / arm64 and osx are shipped (spec SB54) | none on any runtime Microsoft supports (Microsoft ships no supported .NET runtime for linux-x86) |
+
 ## Upgrading from 8.x to 10.0.0
 
 v10 only adds API relative to 8.0.0 (`python3 scripts/apicompat.py` proves it). What changes:

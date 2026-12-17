@@ -16,6 +16,39 @@ public static class TestImages
         return data.ToArray();
     }
 
+    /// <summary>
+    /// An RGB gradient with a checker band, encoded with Skia. Every pixel is a pure function of (x, y) and is written
+    /// directly (no drawing), so the decoded pixels of a PNG are the same on every OS and SkiaSharp version; the
+    /// output is asymmetric in both axes, so a flip, rotation or crop changes it.
+    /// </summary>
+    /// <param name="width">Width in pixels (at least 2).</param>
+    /// <param name="height">Height in pixels (at least 2).</param>
+    /// <param name="format">PNG, JPEG or WEBP.</param>
+    /// <param name="quality">Encoder quality (1-100); PNG ignores it.</param>
+    public static byte[] Gradient(int width, int height, SKEncodedImageFormat format, int quality)
+    {
+        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque));
+        var bandTop = height / 3;
+        var bandBottom = height * 2 / 3;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var r = (byte)(x * 255 / (width - 1));
+                var g = (byte)(y * 255 / (height - 1));
+                var b = (byte)((x + y) * 255 / (width + height - 2));
+                var inChecker = y >= bandTop && y < bandBottom && (x / 4 + y / 4) % 2 == 0;
+                bitmap.SetPixel(x, y, inChecker
+                    ? new SKColor((byte)(255 - r), (byte)(255 - g), (byte)(255 - b))
+                    : new SKColor(r, g, b));
+            }
+        }
+
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(format, quality);
+        return data.ToArray();
+    }
+
     /// <summary>A PNG.</summary>
     public static byte[] Png(int width, int height) => Encoded(width, height);
 
