@@ -50,7 +50,7 @@
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="8.10.0" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.Testing" Version="8.10.0" />
     <PackageVersion Include="Testcontainers.Azurite" Version="4.16.0" />
-    <PackageVersion Include="Testcontainers.LocalStack" Version="4.16.0" />
+    <PackageVersion Include="Testcontainers.LocalStack" Version="4.17.0" />
   </ItemGroup>
 
 </Project>
