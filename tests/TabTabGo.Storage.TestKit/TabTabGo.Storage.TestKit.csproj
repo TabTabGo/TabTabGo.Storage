@@ -28,6 +28,8 @@
     <Compile Remove="Golden/capture/**" />
     <None Remove="Golden/capture/**" />
     <None Update="Golden\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- ImageService outputs of the published 8.0.0 (spec 14.9.5, T16-3); read by ImageServiceGoldenTests. -->
+    <None Update="Golden\images\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
