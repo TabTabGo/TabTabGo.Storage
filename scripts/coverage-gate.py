@@ -20,16 +20,18 @@ lines = {}      # (file, number) -> hits
 branches = {}   # (file, number) -> (covered, total) maximum seen
 for report in pathlib.Path(args.results).rglob("coverage.cobertura*.xml"):
     for cls in ET.parse(report).getroot().iter("class"):
-        filename = cls.get("filename", "").replace("\\", "/")
+        filename = "/" + cls.get("filename", "").replace("\\", "/")
         # Only this repository's own sources (coverlet.MTP also reports third-party assemblies such as Docker.DotNet, whose
         # deterministic source paths also contain /src/).
-        if "/src/TabTabGo.Storage" not in "/" + filename:
-            continue
-        if "Tests" in filename or "TestKit" in filename:
+        if "/src/TabTabGo.Storage" not in filename:
             continue
         # The same file can be reported with a relative or an absolute path (embedded-source assemblies): merge on the part
-        # from src/TabTabGo.Storage on.
-        filename = filename[("/" + filename).index("/src/TabTabGo.Storage") :]
+        # from the LAST src/TabTabGo.Storage on, so a clone whose own path contains /src/TabTabGo.Storage (for example
+        # ~/src/TabTabGo.Storage-v8) still gets one key per file (BL-20).
+        filename = filename[filename.rindex("/src/TabTabGo.Storage") + 1 :]
+        # Test and TestKit sources are excluded on the repository-relative part, never on the clone's own path.
+        if "Tests" in filename or "TestKit" in filename:
+            continue
         for line in cls.iter("line"):
             key = (filename, line.get("number"))
             lines[key] = max(lines.get(key, 0), int(line.get("hits", "0")))
