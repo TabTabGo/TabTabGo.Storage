@@ -18,6 +18,10 @@ updates:
       interval: weekly
     commit-message:
       prefix: deps
+    groups:
+      # SkiaSharp and its native assets move in one PR: a managed / native milestone mismatch fails at the first image call (PR #13).
+      skiasharp:
+        patterns: ["SkiaSharp", "SkiaSharp.*"]
     ignore:
       # The line is pinned to its .NET major: Microsoft.Extensions.*, EF Core and TabTabGo.Core follow it.
       - dependency-name: "Microsoft.*"
@@ -27,3 +31,9 @@ updates:
         versions: [">=12.28.0"]
       - dependency-name: "TabTabGo.*"
         update-types: ["version-update:semver-major"]
+      # A new SkiaSharp major is a library decision (ADR first), not a Dependabot bump.
+      - dependency-name: "SkiaSharp*"
+        update-types: ["version-update:semver-major"]
+      # System.IO.Hashing 11.x has no net8.0 asset and refuses net8.0 at build time; 10.0.x is the last line for net8.0.
+      - dependency-name: "System.IO.Hashing"
+        versions: [">=11.0.0"]

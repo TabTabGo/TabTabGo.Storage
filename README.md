@@ -102,6 +102,15 @@ Every provider passes the same contract suite:
 - **S3 uploads of non-seekable streams are buffered in memory** (the SDK needs the length), so keep `StorageServiceOptions.MaxFileSizeBytes` (default 50 MiB) bounded: raising it or removing it raises per-upload memory with it.
 - **`StoragePath` accepts segments with a trailing dot or space** (for example `a./b`). They alias to `a/b` on Windows with the file-system provider only; S3 and Azure keep them distinct. Do not rely on such names being distinct on Windows.
 
+## Upgrading from 8.0.x
+
+8.1.0 changes no Storage API (ApiCompat against 8.0.0 is clean); it moves the image library.
+
+| Change | Migration |
+|---|---|
+| `TabTabGo.Storage.Services` depends on **SkiaSharp 4.159.0** (was 3.119.4; Skia m119 to m159). Thumbnails are unchanged (golden tests on Linux and Windows) (spec SB53) | an app that references `SkiaSharp` or any `SkiaSharp.NativeAssets.*` package itself moves **all** of them to 4.159.0 or later in one step: a lower direct reference fails restore (NU1605), and a 3.x native library under the 4.x managed one throws `TypeInitializationException` at the first image call. .NET 8 apps get SkiaSharp's `net6.0` asset (supported upstream) |
+| SkiaSharp 4.159.0 ships no **linux-x86** (32-bit glibc) native library; linux-x64 / arm64 / arm, linux-musl-x64 / arm64 / arm, win-x64 / x86 / arm64 and osx are shipped (spec SB54) | none on any runtime Microsoft supports (there is no supported .NET 8 runtime on linux-x86) |
+
 ## Upgrading from 6.x
 
 | Change | Migration |
