@@ -25,13 +25,57 @@ def report(classes):
 
 
 class CoverageGateTests(unittest.TestCase):
+    def run_gate(self, files, projects):
+        """files = {report file name: xml}; projects = test project names (each references coverlet.MTP) of a fake repository."""
+        with tempfile.TemporaryDirectory() as root:
+            repo, results = pathlib.Path(root, "repo"), pathlib.Path(root, "coverage")
+            for name in projects:
+                (repo / "tests" / name).mkdir(parents=True)
+                (repo / "tests" / name / f"{name}.csproj").write_text('<PackageReference Include="coverlet.MTP" />')
+            # the TestKit has no coverlet.MTP reference and no report
+            (repo / "tests" / "X.TestKit").mkdir(parents=True)
+            (repo / "tests" / "X.TestKit" / "X.TestKit.csproj").write_text("<Project />")
+            results.mkdir()
+            for name, xml in files.items():
+                (results / name).write_text(xml)
+            return subprocess.run([sys.executable, str(GATE), str(results), "--repo", str(repo)], text=True, capture_output=True)
+
     def gate(self, *reports):
-        with tempfile.TemporaryDirectory() as results:
-            for i, xml in enumerate(reports):
-                folder = pathlib.Path(results) / f"run{i}"
-                folder.mkdir()
-                (folder / "coverage.cobertura.xml").write_text(xml)
-            return subprocess.run([sys.executable, str(GATE), results], text=True, capture_output=True)
+        names = [f"P{i}" for i in range(len(reports))]
+        files = {f"{n}.coverage.cobertura.221225101010{i:03}.xml": xml for i, (n, xml) in enumerate(zip(names, reports))}
+        return self.run_gate(files, names)
+
+    def test_PrefixedReportPerProject_Passes(self):
+        good = report([("/h/src/TabTabGo.Storage/src/TabTabGo.Storage/A.cs", [(1, 1, None)])])
+
+        result = self.run_gate({"A.coverage.cobertura.1.xml": good, "B.coverage.cobertura.2.xml": good}, ["A", "B"])
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("line coverage   100.00%", result.stdout)
+
+    def test_MissingReport_Fails(self):
+        good = report([("/h/src/TabTabGo.Storage/src/TabTabGo.Storage/A.cs", [(1, 1, None)])])
+
+        result = self.run_gate({"A.coverage.cobertura.1.xml": good}, ["A", "B"])
+
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("no report for B", result.stdout + result.stderr)
+
+    def test_DuplicateReport_Fails(self):
+        good = report([("/h/src/TabTabGo.Storage/src/TabTabGo.Storage/A.cs", [(1, 1, None)])])
+
+        result = self.run_gate({"A.coverage.cobertura.1.xml": good, "A.coverage.cobertura.2.xml": good}, ["A"])
+
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("2 reports for A", result.stdout + result.stderr)
+
+    def test_UnprefixedReport_Fails(self):
+        good = report([("/h/src/TabTabGo.Storage/src/TabTabGo.Storage/A.cs", [(1, 1, None)])])
+
+        result = self.run_gate({"A.coverage.cobertura.1.xml": good, "coverage.cobertura.2.xml": good}, ["A"])
+
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("attributed to 0 test projects", result.stdout + result.stderr)
 
     def test_CloneUnderSrcParent_MergesAbsoluteRelativeAndWindowsPaths(self):
         # BL-20: with .index() the absolute path keyed on "src/TabTabGo.Storage-v8/src/...", so the file counted twice
