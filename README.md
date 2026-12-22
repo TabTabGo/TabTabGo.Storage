@@ -207,6 +207,7 @@ dotnet test --solution TabTabGo.Storage.sln -c Release      # Microsoft.Testing.
 dotnet test --solution TabTabGo.Storage.sln -c Release --no-build --coverlet --coverlet-output-format cobertura --results-directory coverage
 python3 scripts/coverage-gate.py coverage                   # 85 % lines / 75 % branches; needs exactly one report per test project
 # delete coverage/ before each local coverage run: the gate rejects a leftover extra report
+python3 scripts/apicompat.py                                # needs the .NET 10 and .NET 11 SDKs (targeting packs); a missing pack or an unresolved reference fails
 ```
 
 `global.json` pins the SDK (11.0.100). While `TabTabGo.Core` 11.0.0 is not on nuget.org, build against a local Core:
