@@ -15,9 +15,19 @@ Build first: dotnet build TabTabGo.Storage.sln -c Release. Downloaded packages a
 after 10.0.0 is published (see BASELINE_SHA256): without them the download mode refuses to run, so a missing pin can never pass
 silently. Known gap: ApiCompat does not report a public field turned into a property as a distinct break the way source
 compilers see it; behaviour changes are not API changes at all; both are covered by the README upgrade table and by tests.
+
+Known gap: the left (baseline) side's dependency closure is resolved from the RIGHT project's obj/project.assets.json (newer Core
+and EF versions), so a base type or interface that a newer dependency dropped could go unreported (CP0007 / CP0008). Follow-up
+(not implemented): resolve the left side from a restore of the baseline packages at the baseline TFM.
+
+Reference assemblies: the Microsoft.NETCore.App / Microsoft.AspNetCore.App targeting packs of the baseline TFM and of the right TFM
+must be installed (CI: dotnet-version on actions/setup-dotnet; locally an SDK of that major); a missing pack, or any
+'Could not resolve reference' line, fails the run.
 """
 import argparse
 import hashlib
+import json
+import os
 import pathlib
 import re
 import shutil
@@ -63,9 +73,96 @@ BASELINE_SHA256 = {
 
 
 def tool(*args):
-    # CP1002 (reference not found) is tooling noise: the Core 6 / EF 6 dependency assemblies are not on the left side.
-    return subprocess.run(["dotnet", "tool", "run", "apicompat", "--", "--noWarn", "CP1002", *args], cwd=REPO, text=True,
-                          capture_output=True)
+    return subprocess.run(["dotnet", "tool", "run", "apicompat", "--", *args], cwd=REPO, text=True, capture_output=True)
+
+
+def dotnet_root() -> pathlib.Path:
+    """The root of the dotnet installation that runs this build: DOTNET_ROOT, otherwise the folder of the dotnet executable."""
+    if os.environ.get("DOTNET_ROOT"):
+        return pathlib.Path(os.environ["DOTNET_ROOT"])
+    exe = shutil.which("dotnet")
+    if exe is None:
+        sys.exit("dotnet is not on PATH (and DOTNET_ROOT is not set)")
+    return pathlib.Path(exe).resolve().parent
+
+
+def nuget_packages() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("NUGET_PACKAGES") or pathlib.Path.home() / ".nuget" / "packages")
+
+
+def version_key(name: str):
+    """Sort key of a version folder name: numeric parts first, and a release above its own prereleases (8.0.0 > 8.0.0-rc.1)."""
+    release, _, prerelease = name.partition("-")
+    numbers = [int(part) if part.isdigit() else 0 for part in release.split(".")]
+    return numbers, 0 if prerelease else 1, prerelease
+
+
+def framework_reference_dirs(tfm: str, root: pathlib.Path | None = None, packages: pathlib.Path | None = None):
+    """Targeting packs (reference assemblies) of Microsoft.NETCore.App and Microsoft.AspNetCore.App for a target framework.
+
+    The newest patch of the SAME major version, in <root>/packs/<framework>.Ref or in the NuGet cache. There is no fallback to
+    another major: the framework types must be resolved on both sides from the matching pack, so a missing pack stops the
+    run (exit 1) and names what to install: setup-dotnet's dotnet-version in CI, a SDK of that major locally.
+    """
+    root = root or dotnet_root()
+    packages = packages or nuget_packages()
+    major = re.match(r"net(\d+)\.", tfm).group(1)
+    found = []
+    for framework in ("Microsoft.NETCore.App", "Microsoft.AspNetCore.App"):
+        hits = []
+        for base in (root / "packs" / f"{framework}.Ref", packages / f"{framework}.Ref".lower()):
+            hits = [(version_key(v.name), v / "ref" / tfm) for v in base.glob(f"{major}.*") if (v / "ref" / tfm).is_dir()]
+            if hits:
+                break
+        if not hits:
+            sys.exit(f"No {framework}.Ref {major}.x targeting pack found in {root / 'packs'} or {packages}: install a {major}.0 SDK "
+                     f"(CI: dotnet-version '{major}.0.x' on actions/setup-dotnet) so the {tfm} reference assemblies can be resolved")
+        found.append(max(hits, key=lambda hit: hit[0])[1])
+    return found
+
+
+def dependency_dirs(project_folder: str, tfm: str, packages: pathlib.Path | None = None):
+    """Folders of the compile assemblies of the project's NuGet dependencies, from the restore result obj/project.assets.json."""
+    assets = REPO / "src" / project_folder / "obj" / "project.assets.json"
+    if not assets.exists():
+        return []
+    document = json.loads(assets.read_text(encoding="utf-8"))
+    folders = [pathlib.Path(f) for f in document.get("packageFolders", {})] or [packages or nuget_packages()]
+    dirs = []
+    for key, entry in document.get("targets", {}).get(tfm, {}).items():
+        if entry.get("type") != "package":
+            continue
+        package_id, version = key.split("/")
+        for asset in entry.get("compile", {}):
+            if asset.endswith(".dll"):
+                for folder in folders:
+                    candidate = (folder / package_id.lower() / version.lower() / asset).parent
+                    if candidate.is_dir() and candidate not in dirs:
+                        dirs.append(candidate)
+                        break
+    return dirs
+
+
+def reference_args(side_dir: pathlib.Path, tfm: str, project_folder: str, siblings=()):
+    """The comma-separated reference folders of one side: its own folder, the sibling packages it references (the baseline
+    packages on the left), the shared framework and the package dependencies."""
+    dirs = [side_dir, *siblings, *framework_reference_dirs(tfm), *dependency_dirs(project_folder, RIGHT_TFM)]
+    return ",".join(str(d) for d in dirs)
+
+
+UNRESOLVED = re.compile(r"^Could not resolve reference", re.M)
+
+
+def unresolved_lines(output: str):
+    """The 'Could not resolve reference ...' lines. They carry no CP code and the tool still exits 0 and says it ran successfully."""
+    return [line for line in output.splitlines() if UNRESOLVED.match(line)]
+
+
+def is_broken(returncode: int, output: str) -> bool:
+    """The tool exits 0 even when it reports breaks, so the output is the verdict; unresolved references fail too (a verdict
+    reached without every reference is not a verdict)."""
+    return (returncode != 0 or "breaking changes found" in output or bool(re.search(r"^CP\d{4}:", output, re.M))
+            or bool(unresolved_lines(output)))
 
 
 def sha256(path: pathlib.Path) -> str:
@@ -177,20 +274,24 @@ def main() -> int:
     args = ap.parse_args()
     COMPAT.mkdir(exist_ok=True)
     failed = False
+    # The baseline packages reference each other (every one references TabTabGo.Storage), so all of them are left-side references.
+    baseline_libs = [fetch(package, args.baseline_dir) / "lib" / tfm for package, _, tfm in PACKAGES]
     for package, folder, tfm in PACKAGES:
         asm, left, right = paths(package, folder, tfm, args.baseline_dir)
         suppressions = COMPAT / f"{asm}.suppressions.xml"
         common = ["--left-assembly", str(left / f"{asm}.dll"), "--right-assembly", str(right / f"{asm}.dll"),
-                  "--left-assembly-references", str(left), "--right-assembly-references", str(right)]
+                  "--left-assembly-references", reference_args(left, tfm, folder, baseline_libs),
+                  "--right-assembly-references", reference_args(right, RIGHT_TFM, folder)]
         if args.update:
             raw_path = CACHE / f"{asm}.raw.xml"
             result = tool(*common, "--generate-suppression-file", "--suppression-file", str(raw_path))
-            if result.returncode != 0:
+            if result.returncode != 0 or unresolved_lines(result.stdout + result.stderr):
+                # fail before a suppression file is written or deleted from an unreliable run
                 sys.stderr.write(result.stdout + result.stderr)
                 failed = True
                 continue
             if raw_path.exists():
-                xml, unmapped = annotate(raw_path.read_text(), package)
+                xml, unmapped = annotate(raw_path.read_text(encoding="utf-8"), package)
                 raw_path.unlink()
                 if unmapped:
                     failed = True
@@ -207,14 +308,13 @@ def main() -> int:
 
         extra = ["--suppression-file", str(suppressions)] if suppressions.exists() else []
         result = tool(*common, *extra)
-        # The tool exits 0 even when it reports breaks, so the output is the verdict.
         output = result.stdout + result.stderr
-        broken = result.returncode != 0 or "breaking changes found" in output or re.search(r"^CP\d{4}:", output, re.M)
+        broken = is_broken(result.returncode, output)
         sys.stdout.write(output[-2500:] if broken else f"{asm}: ok\n")
         if broken:
             failed = True
         elif suppressions.exists():
-            text = suppressions.read_text()
+            text = suppressions.read_text(encoding="utf-8")
             blocks = text.count("<Suppression>")
             cited = len(re.findall(r"<!--\s*SB[\w-]*:", text))
             if blocks != cited:

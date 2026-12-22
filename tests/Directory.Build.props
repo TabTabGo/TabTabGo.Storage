@@ -11,4 +11,10 @@
     <NoWarn>$(NoWarn);CS1591;CS0618;CS0672;xUnit1051</NoWarn>
   </PropertyGroup>
 
+  <!-- coverlet.MTP names a report by the time it finishes: two test hosts finishing in the same millisecond overwrite each other's
+       file, and the coverage gate then computes its figures from a subset. A per-project prefix makes the names unique. -->
+  <PropertyGroup>
+    <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --coverlet-file-prefix $(MSBuildProjectName)</TestingPlatformCommandLineArguments>
+  </PropertyGroup>
+
 </Project>
