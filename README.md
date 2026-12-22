@@ -195,7 +195,8 @@ dotnet restore
 dotnet build -c Release -warnaserror
 dotnet test --solution TabTabGo.Storage.sln -c Release      # Microsoft.Testing.Platform runner (global.json)
 dotnet test --solution TabTabGo.Storage.sln -c Release --no-build --coverlet --coverlet-output-format cobertura --results-directory coverage
-python3 scripts/coverage-gate.py coverage                   # 85 % lines / 75 % branches
+python3 scripts/coverage-gate.py coverage                   # 85 % lines / 75 % branches; needs exactly one report per test project
+# delete coverage/ before each local coverage run: the gate rejects a leftover extra report
 ```
 
 `global.json` pins the SDK (10.0.401). While `TabTabGo.Core` 10.0.0 is not on nuget.org, build against a local Core:

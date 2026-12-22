@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Fail when merged Cobertura coverage of src/ assemblies is below the thresholds (spec FR-9).
 
-Usage: coverage-gate.py <results-dir> [--line 85] [--branch 75]
-Reads every coverage.cobertura*.xml (VSTest: coverage.cobertura.xml; coverlet.MTP: coverage.cobertura.<stamp>.xml) under the directory; test and TestKit assemblies are ignored. Lines and branches
-are merged per (file, line) across reports so the same source covered by several test projects counts once.
+Usage: coverage-gate.py <results-dir> [--line 85] [--branch 75] [--repo .]
+Reads every *coverage.cobertura*.xml under the directory (coverlet.MTP writes <TestProject>.coverage.cobertura.<stamp>.xml:
+tests/Directory.Build.props gives each test project its own prefix, because two test hosts finishing in the same millisecond
+used to overwrite each other's report). Test and TestKit assemblies are ignored. Lines and branches are merged per (file, line)
+across reports so the same source covered by several test projects counts once.
+
+Fails closed (exit 1) unless every test project that references coverlet.MTP (tests/*/*.csproj) has exactly one report, and every
+report belongs to such a project: a missing report, a duplicate (a rerun or a leftover: delete the results directory and rerun)
+or an unattributable file would otherwise silently change the figures.
 """
 import argparse
 import pathlib
@@ -14,11 +20,31 @@ parser = argparse.ArgumentParser()
 parser.add_argument("results")
 parser.add_argument("--line", type=float, default=85.0)
 parser.add_argument("--branch", type=float, default=75.0)
+parser.add_argument("--repo", default=str(pathlib.Path(__file__).resolve().parent.parent))
 args = parser.parse_args()
+
+projects = sorted(p.stem for p in (pathlib.Path(args.repo) / "tests").glob("*/*.csproj") if "coverlet.MTP" in p.read_text())
+reports = sorted(pathlib.Path(args.results).rglob("*coverage.cobertura*.xml"))
+per_project = {name: [] for name in projects}
+problems = []
+for report in reports:
+    owners = [name for name in projects if report.name.startswith(name + ".coverage.cobertura")]
+    if len(owners) != 1:
+        problems.append(f"{report.name}: attributed to {len(owners)} test projects; exactly one is required")
+    else:
+        per_project[owners[0]].append(report.name)
+for name, found in per_project.items():
+    if not found:
+        problems.append(f"no report for {name}: the project did not run or wrote no report")
+    elif len(found) > 1:
+        problems.append(f"{len(found)} reports for {name} ({', '.join(found)}): a rerun or a leftover is mixed in; "
+                        "delete the results directory and rerun")
+if problems:
+    sys.exit("\n".join(f"coverage-gate: {problem}" for problem in problems))
 
 lines = {}      # (file, number) -> hits
 branches = {}   # (file, number) -> (covered, total) maximum seen
-for report in pathlib.Path(args.results).rglob("coverage.cobertura*.xml"):
+for report in reports:
     for cls in ET.parse(report).getroot().iter("class"):
         filename = "/" + cls.get("filename", "").replace("\\", "/")
         # Only this repository's own sources (coverlet.MTP also reports third-party assemblies such as Docker.DotNet, whose
