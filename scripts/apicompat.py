@@ -18,6 +18,8 @@ compilers see it; behaviour changes are not API changes at all; both are covered
 """
 import argparse
 import hashlib
+import json
+import os
 import pathlib
 import re
 import shutil
@@ -63,9 +65,85 @@ BASELINE_SHA256 = {
 
 
 def tool(*args):
-    # CP1002 (reference not found) is tooling noise: the Core 6 / EF 6 dependency assemblies are not on the left side.
-    return subprocess.run(["dotnet", "tool", "run", "apicompat", "--", "--noWarn", "CP1002", *args], cwd=REPO, text=True,
-                          capture_output=True)
+    return subprocess.run(["dotnet", "tool", "run", "apicompat", "--", *args], cwd=REPO, text=True, capture_output=True)
+
+
+def dotnet_root() -> pathlib.Path:
+    """The root of the dotnet installation that runs this build: DOTNET_ROOT, otherwise the folder of the dotnet executable."""
+    if os.environ.get("DOTNET_ROOT"):
+        return pathlib.Path(os.environ["DOTNET_ROOT"])
+    exe = shutil.which("dotnet")
+    if exe is None:
+        sys.exit("dotnet is not on PATH (and DOTNET_ROOT is not set)")
+    return pathlib.Path(exe).resolve().parent
+
+
+def nuget_packages() -> pathlib.Path:
+    return pathlib.Path(os.environ.get("NUGET_PACKAGES") or pathlib.Path.home() / ".nuget" / "packages")
+
+
+def version_key(name: str):
+    return [int(part) if part.isdigit() else -1 for part in re.split(r"[.\-]", name)]
+
+
+def framework_reference_dirs(tfm: str, root: pathlib.Path | None = None, packages: pathlib.Path | None = None):
+    """Shared-framework reference assemblies for a target framework: the newest patch of the same major version.
+
+    Per framework (Microsoft.NETCore.App, Microsoft.AspNetCore.App): the targeting pack ref/<tfm> folder (in <root>/packs, or in
+    the NuGet cache when the SDK downloaded it there), otherwise the installed runtime <root>/shared/<framework>/<major>.*.
+    When the running SDK has nothing of that major (a baseline built for an older target than the SDK on the runner), the
+    newest installed pack is used instead: the framework types must be resolved on BOTH sides, otherwise the comparison is made
+    between a resolved and an unresolved type and reports breaks that are not there.
+    """
+    root = root or dotnet_root()
+    packages = packages or nuget_packages()
+    major = re.match(r"net(\d+)\.", tfm).group(1)
+    found = []
+    for framework in ("Microsoft.NETCore.App", "Microsoft.AspNetCore.App"):
+        for pattern in (f"{major}.*", "*"):
+            candidates = [(root / "packs" / f"{framework}.Ref", True), (packages / f"{framework}.Ref".lower(), True),
+                          (root / "shared" / framework, False)]
+            hits = []
+            for base, is_pack in candidates:
+                for version in base.glob(pattern):
+                    folder = version / "ref" / f"net{version.name.split('.')[0]}.0" if is_pack else version
+                    if folder.is_dir():
+                        hits.append((version_key(version.name), folder))
+                if hits:
+                    break
+            if hits:
+                found.append(max(hits, key=lambda hit: hit[0])[1])
+                break
+    return found
+
+
+def dependency_dirs(project_folder: str, tfm: str, packages: pathlib.Path | None = None):
+    """Folders of the compile assemblies of the project's NuGet dependencies, from the restore result obj/project.assets.json."""
+    assets = REPO / "src" / project_folder / "obj" / "project.assets.json"
+    if not assets.exists():
+        return []
+    document = json.loads(assets.read_text())
+    folders = [pathlib.Path(f) for f in document.get("packageFolders", {})] or [packages or nuget_packages()]
+    dirs = []
+    for key, entry in document.get("targets", {}).get(tfm, {}).items():
+        if entry.get("type") != "package":
+            continue
+        package_id, version = key.split("/")
+        for asset in entry.get("compile", {}):
+            if asset.endswith(".dll"):
+                for folder in folders:
+                    candidate = (folder / package_id.lower() / version / asset).parent
+                    if candidate.is_dir() and candidate not in dirs:
+                        dirs.append(candidate)
+                        break
+    return dirs
+
+
+def reference_args(side_dir: pathlib.Path, tfm: str, project_folder: str, siblings=()):
+    """The comma-separated reference folders of one side: its own folder, the sibling packages it references (the baseline
+    packages on the left), the shared framework and the package dependencies."""
+    dirs = [side_dir, *siblings, *framework_reference_dirs(tfm), *dependency_dirs(project_folder, RIGHT_TFM)]
+    return ",".join(str(d) for d in dirs)
 
 
 def sha256(path: pathlib.Path) -> str:
@@ -177,11 +255,14 @@ def main() -> int:
     args = ap.parse_args()
     COMPAT.mkdir(exist_ok=True)
     failed = False
+    # The baseline packages reference each other (every one references TabTabGo.Storage), so all of them are left-side references.
+    baseline_libs = [fetch(package, args.baseline_dir) / "lib" / tfm for package, _, tfm in PACKAGES]
     for package, folder, tfm in PACKAGES:
         asm, left, right = paths(package, folder, tfm, args.baseline_dir)
         suppressions = COMPAT / f"{asm}.suppressions.xml"
         common = ["--left-assembly", str(left / f"{asm}.dll"), "--right-assembly", str(right / f"{asm}.dll"),
-                  "--left-assembly-references", str(left), "--right-assembly-references", str(right)]
+                  "--left-assembly-references", reference_args(left, tfm, folder, baseline_libs),
+                  "--right-assembly-references", reference_args(right, RIGHT_TFM, folder)]
         if args.update:
             raw_path = CACHE / f"{asm}.raw.xml"
             result = tool(*common, "--generate-suppression-file", "--suppression-file", str(raw_path))
