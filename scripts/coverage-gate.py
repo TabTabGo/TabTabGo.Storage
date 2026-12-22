@@ -23,7 +23,8 @@ parser.add_argument("--branch", type=float, default=75.0)
 parser.add_argument("--repo", default=str(pathlib.Path(__file__).resolve().parent.parent))
 args = parser.parse_args()
 
-projects = sorted(p.stem for p in (pathlib.Path(args.repo) / "tests").glob("*/*.csproj") if "coverlet.MTP" in p.read_text())
+projects = sorted(p.stem for p in (pathlib.Path(args.repo) / "tests").glob("*/*.csproj")
+                  if "coverlet.MTP" in p.read_text(encoding="utf-8"))
 reports = sorted(pathlib.Path(args.results).rglob("*coverage.cobertura*.xml"))
 per_project = {name: [] for name in projects}
 problems = []

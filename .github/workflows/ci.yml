@@ -43,6 +43,9 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+          # The baseline's targeting pack (scripts/apicompat.py resolves framework types from it, never from another major);
+          # global.json still picks the build SDK.
+          dotnet-version: 8.0.x
 
       - name: Restore
         run: dotnet restore TabTabGo.Storage.sln
